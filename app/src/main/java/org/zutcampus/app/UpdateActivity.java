@@ -102,8 +102,10 @@ public final class UpdateActivity extends Activity {
                     showReleaseLink(release, update);
                 });
             } catch (IOException | JSONException | IllegalArgumentException unavailable) {
+                String text = unavailable.getMessage();
+                final String reason = text == null || text.isEmpty() ? "未知错误" : text;
                 show(() -> {
-                    status.setText(R.string.update_unavailable);
+                    status.setText(getString(R.string.update_check_failed, reason));
                     showReleaseLink(null, false);
                 });
             }
@@ -212,6 +214,9 @@ public final class UpdateActivity extends Activity {
             } catch (IOException | JSONException | PackageManager.NameNotFoundException
                      | IllegalArgumentException ignored) {
                 // The update screen shows connection and version errors.
+                // Roll the throttle stamp back so the next launch retries
+                // instead of silently waiting out the six-hour interval.
+                settings.edit().putLong(LAST_CHECK, 0L).apply();
             }
         }, "github-release-check").start();
     }

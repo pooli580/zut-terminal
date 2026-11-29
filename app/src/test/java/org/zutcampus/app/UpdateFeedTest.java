@@ -66,4 +66,28 @@ public class UpdateFeedTest {
         apk.put("digest", "sha256:not-a-checksum");
         assertEquals("", UpdateFeed.parse(release).sha256());
     }
+
+    @Test
+    public void parsesTheCdnUpdateManifest() throws Exception {
+        String checksum = "b".repeat(64);
+        UpdateFeed.Release release = UpdateFeed.parseUpdate(new JSONObject()
+                .put("tag", "v0.3.9").put("sha256", checksum));
+        assertEquals("v0.3.9", release.tag());
+        assertEquals("https://cdn.jsdelivr.net/gh/pooli580/zut-terminal@v0.3.9/ZutTerminal-v0.3.9.apk",
+                release.apkUrl());
+        assertEquals(checksum, release.sha256());
+        assertTrue(UpdateFeed.parseUpdate(new JSONObject().put("tag", "v0.3.9")).sha256().isEmpty());
+        assertThrows(JSONException.class, () -> UpdateFeed.parseUpdate(new JSONObject()
+                .put("tag", "v0.3.9-dev").put("sha256", "c".repeat(64))));
+    }
+
+    @Test
+    public void readsTheTagFromTheReleasePageRedirect() {
+        assertEquals("v0.3.9", UpdateFeed.tagFromLocation(
+                "https://github.com/pooli580/zut-terminal/releases/tag/v0.3.9"));
+        assertEquals("v0.3.9", UpdateFeed.tagFromLocation(
+                "/pooli580/zut-terminal/releases/tag/v0.3.9"));
+        assertNull(UpdateFeed.tagFromLocation("/pooli580/zut-terminal/releases/atom"));
+        assertNull(UpdateFeed.tagFromLocation("/pooli580/zut-terminal/releases/tag/v0.3.9-beta"));
+    }
 }
