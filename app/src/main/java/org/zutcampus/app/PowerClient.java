@@ -72,7 +72,8 @@ final class PowerClient {
 
     record Building(String areaId, String areaName, String code, String name) {
         String caption() {
-            return joinLabel(areaName, name.isEmpty() ? code : name);
+            String label = joinLabel(areaName, name.isEmpty() ? code : name);
+            return name.isEmpty() ? label : label + "（" + code + "）";
         }
     }
 

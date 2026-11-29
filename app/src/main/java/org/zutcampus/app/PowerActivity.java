@@ -363,8 +363,10 @@ public final class PowerActivity extends Activity {
         box.setPadding(dp(16), dp(8), dp(16), 0);
         EditText filter = new EditText(this);
         filter.setSingleLine(true);
-        filter.setHint("输入关键字过滤，例如 北苑 或 B502");
+        filter.setHint("输入关键字过滤，例如北苑、5号楼 或 B502");
         box.addView(filter);
+        TextView hint = AuxUi.text(this, "共 " + labels.size() + " 项", 13, AuxUi.MUTED);
+        box.addView(hint);
         ListView list = new ListView(this);
         List<String> shown = new ArrayList<>(labels);
         List<Integer> order = new ArrayList<>();
@@ -394,6 +396,13 @@ public final class PowerActivity extends Activity {
                     }
                 }
                 adapter.notifyDataSetChanged();
+                if (shown.isEmpty()) {
+                    hint.setText("没有匹配项。楼栋名可能不带「北苑」，试试「5号楼」或直接翻列表");
+                } else if (key.isEmpty()) {
+                    hint.setText("共 " + labels.size() + " 项");
+                } else {
+                    hint.setText("匹配 " + shown.size() + " 项，共 " + labels.size() + " 项");
+                }
             }
         });
         list.setOnItemClickListener((parent, view, position, id) -> {
