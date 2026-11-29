@@ -368,6 +368,7 @@ public final class PowerActivity extends Activity {
         TextView hint = AuxUi.text(this, "共 " + labels.size() + " 项", 13, AuxUi.MUTED);
         box.addView(hint);
         ListView list = new ListView(this);
+        box.addView(list, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(320)));
         List<String> shown = new ArrayList<>(labels);
         List<Integer> order = new ArrayList<>();
         for (int index = 0; index < labels.size(); index++) order.add(index);
