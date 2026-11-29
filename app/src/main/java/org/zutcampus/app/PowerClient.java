@@ -70,6 +70,12 @@ final class PowerClient {
         }
     }
 
+    record Building(String areaId, String areaName, String code, String name) {
+        String caption() {
+            return joinLabel(areaName, name.isEmpty() ? code : name);
+        }
+    }
+
     static final class ServiceError extends IOException {
         final String kind;
 
@@ -170,6 +176,16 @@ final class PowerClient {
         return choices(application("/app/electric/queryBuilding",
                 fields("areaId", areaId, "platform", PLATFORM), session.shiroJid()),
                 new String[] {"buildingCode", "buildNo"}, new String[] {"buildingName", "name"});
+    }
+
+    static List<Building> allBuildings(Session session) throws IOException, JSONException {
+        List<Building> result = new ArrayList<>();
+        for (Choice area : areas(session)) {
+            for (Choice building : buildings(session, area.code())) {
+                result.add(new Building(area.code(), area.name(), building.code(), building.name()));
+            }
+        }
+        return result;
     }
 
     static List<Choice> floors(Session session, String areaId, String buildingCode)

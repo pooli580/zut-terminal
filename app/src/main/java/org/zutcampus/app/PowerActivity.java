@@ -6,13 +6,17 @@ import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Color;
 import android.os.Bundle;
+import android.text.Editable;
 import android.text.InputType;
+import android.text.TextWatcher;
 import android.view.View;
 import android.view.inputmethod.InputMethodManager;
+import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.ListView;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
@@ -20,6 +24,7 @@ import org.json.JSONException;
 
 import java.io.IOException;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
@@ -215,7 +220,7 @@ public final class PowerActivity extends Activity {
         add(content, manual, 6);
         add(content, logout, 6);
         choose.setOnClickListener(view -> chooseRoom());
-        manual.setOnClickListener(view -> chooseArea());
+        manual.setOnClickListener(view -> chooseBuildings());
         logout.setOnClickListener(view -> leave("已退出易校园登录"));
     }
 
@@ -254,7 +259,7 @@ public final class PowerActivity extends Activity {
                                 .setTitle("没有读到已绑定的寝室")
                                 .setMessage("可以手动选择校区、楼栋、楼层和房间，选好后会记住这个房间。")
                                 .setNegativeButton("取消", null)
-                                .setPositiveButton("手动选择", (dialog, which) -> chooseArea())
+                                .setPositiveButton("手动选择", (dialog, which) -> chooseBuildings())
                                 .show();
                         return;
                     }
@@ -275,77 +280,127 @@ public final class PowerActivity extends Activity {
         });
     }
 
-    private void chooseArea() {
-        PowerAccountStore.Account current = account;
-        if (current == null) return;
-        status.setText("正在读取校区…");
-        worker.execute(() -> {
-            try {
-                List<PowerClient.Choice> list = PowerClient.areas(current.session());
-                show(() -> pick("选择校区", list, area -> chooseBuilding(area)));
-            } catch (IOException | JSONException error) {
-                show(() -> fail(error));
-            }
-        });
-    }
-
-    private void chooseBuilding(PowerClient.Choice area) {
+    private void chooseBuildings() {
         PowerAccountStore.Account current = account;
         if (current == null) return;
         status.setText("正在读取宿舍楼…");
         worker.execute(() -> {
             try {
-                List<PowerClient.Choice> list = PowerClient.buildings(current.session(), area.code());
-                show(() -> pick("选择宿舍楼", list, building -> chooseFloor(area, building)));
+                List<PowerClient.Building> list = PowerClient.allBuildings(current.session());
+                show(() -> {
+                    if (list.isEmpty()) {
+                        status.setText("易校园没有返回宿舍楼列表，该账号所在校区可能未开放电费查询");
+                        return;
+                    }
+                    List<String> labels = new ArrayList<>();
+                    for (PowerClient.Building building : list) labels.add(building.caption());
+                    pickSearch("选择宿舍楼", labels, index -> chooseFloor(list.get(index)));
+                });
             } catch (IOException | JSONException error) {
                 show(() -> fail(error));
             }
         });
     }
 
-    private void chooseFloor(PowerClient.Choice area, PowerClient.Choice building) {
+    private void chooseFloor(PowerClient.Building building) {
         PowerAccountStore.Account current = account;
         if (current == null) return;
-        status.setText("正在读取楼层…");
+        status.setText("正在读取 " + building.caption() + " 的楼层…");
         worker.execute(() -> {
             try {
-                List<PowerClient.Choice> list = PowerClient.floors(current.session(), area.code(), building.code());
-                show(() -> pick("选择楼层", list, floor -> chooseManualRoom(area, building, floor)));
+                List<PowerClient.Choice> list = PowerClient.floors(current.session(), building.areaId(),
+                        building.code());
+                show(() -> {
+                    if (list.isEmpty()) {
+                        status.setText(building.caption() + " 没有返回楼层");
+                        return;
+                    }
+                    List<String> labels = new ArrayList<>();
+                    for (PowerClient.Choice floor : list) labels.add(floor.caption());
+                    pickSearch("选择楼层", labels, index -> chooseRoom(building, list.get(index)));
+                });
             } catch (IOException | JSONException error) {
                 show(() -> fail(error));
             }
         });
     }
 
-    private void chooseManualRoom(PowerClient.Choice area, PowerClient.Choice building, PowerClient.Choice floor) {
+    private void chooseRoom(PowerClient.Building building, PowerClient.Choice floor) {
         PowerAccountStore.Account current = account;
         if (current == null) return;
-        status.setText("正在读取房间…");
+        status.setText("正在读取 " + floor.caption() + " 的房间…");
         worker.execute(() -> {
             try {
-                List<PowerClient.Choice> list = PowerClient.roomChoices(current.session(), area.code(),
+                List<PowerClient.Choice> list = PowerClient.roomChoices(current.session(), building.areaId(),
                         building.code(), floor.code());
-                show(() -> pick("选择房间", list, room -> bind(new PowerClient.Room(area.code(), building.code(),
-                        floor.code(), room.code(),
-                        PowerClient.joinLabel(area.name(), building.name(), floor.name(), room.name())))));
+                show(() -> {
+                    if (list.isEmpty()) {
+                        status.setText(floor.caption() + " 没有返回房间");
+                        return;
+                    }
+                    List<String> labels = new ArrayList<>();
+                    for (PowerClient.Choice room : list) labels.add(room.caption());
+                    pickSearch("选择房间", labels, index -> {
+                        PowerClient.Choice room = list.get(index);
+                        bind(new PowerClient.Room(building.areaId(), building.code(), floor.code(), room.code(),
+                                PowerClient.joinLabel(building.name(), floor.name(), room.name())));
+                    });
+                });
             } catch (IOException | JSONException error) {
                 show(() -> fail(error));
             }
         });
     }
 
-    private void pick(String title, List<PowerClient.Choice> choices, Consumer<PowerClient.Choice> chosen) {
+    private void pickSearch(String title, List<String> labels, Consumer<Integer> chosen) {
         if (isFinishing() || isDestroyed()) return;
-        if (choices.isEmpty()) {
-            status.setText("易校园没有返回「" + title.replace("选择", "") + "」列表，可能接口已调整");
+        if (labels.isEmpty()) {
+            status.setText("易校园没有返回「" + title.replace("选择", "") + "」列表");
             return;
         }
-        String[] names = new String[choices.size()];
-        for (int index = 0; index < choices.size(); index++) names[index] = choices.get(index).caption();
-        new AlertDialog.Builder(this).setTitle(title)
-                .setItems(names, (dialog, which) -> chosen.accept(choices.get(which)))
-                .setNegativeButton("取消", null)
-                .show();
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(16), dp(8), dp(16), 0);
+        EditText filter = new EditText(this);
+        filter.setSingleLine(true);
+        filter.setHint("输入关键字过滤，例如 北苑 或 B502");
+        box.addView(filter);
+        ListView list = new ListView(this);
+        List<String> shown = new ArrayList<>(labels);
+        List<Integer> order = new ArrayList<>();
+        for (int index = 0; index < labels.size(); index++) order.add(index);
+        ArrayAdapter<String> adapter = new ArrayAdapter<>(this, android.R.layout.simple_list_item_1, shown);
+        list.setAdapter(adapter);
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle(title).setView(box)
+                .setNegativeButton("取消", null).create();
+        filter.addTextChangedListener(new TextWatcher() {
+            @Override
+            public void beforeTextChanged(CharSequence text, int start, int count, int after) {
+            }
+
+            @Override
+            public void onTextChanged(CharSequence text, int start, int before, int count) {
+            }
+
+            @Override
+            public void afterTextChanged(Editable text) {
+                String key = text.toString().trim();
+                shown.clear();
+                order.clear();
+                for (int index = 0; index < labels.size(); index++) {
+                    if (key.isEmpty() || labels.get(index).contains(key)) {
+                        shown.add(labels.get(index));
+                        order.add(index);
+                    }
+                }
+                adapter.notifyDataSetChanged();
+            }
+        });
+        list.setOnItemClickListener((parent, view, position, id) -> {
+            dialog.dismiss();
+            if (position >= 0 && position < order.size()) chosen.accept(order.get(position));
+        });
+        dialog.show();
     }
 
     private void bind(PowerClient.Room room) {
