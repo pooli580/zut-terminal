@@ -25,6 +25,7 @@ import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.function.Consumer;
+import java.util.function.Consumer;
 
 public final class PowerActivity extends Activity {
     static final int REQUEST = 44;
@@ -206,12 +207,15 @@ public final class PowerActivity extends Activity {
     }
 
     private void roomPrompt(LinearLayout content) {
-        add(content, AuxUi.text(this, "还没有绑定寝室。登录后会自动读取你在易校园里绑定的房间。", 14, AuxUi.MUTED), 16);
+        add(content, AuxUi.text(this, "还没有绑定寝室。可以读取易校园里已绑定的房间，也可以手动选择。", 14, AuxUi.MUTED), 16);
         Button choose = button("读取我的寝室", true);
+        Button manual = button("手动选择校区与房间", false);
         Button logout = button("退出登录", false);
         add(content, choose, 16);
+        add(content, manual, 6);
         add(content, logout, 6);
         choose.setOnClickListener(view -> chooseRoom());
+        manual.setOnClickListener(view -> chooseArea());
         logout.setOnClickListener(view -> leave("已退出易校园登录"));
     }
 
@@ -246,7 +250,12 @@ public final class PowerActivity extends Activity {
                 List<PowerClient.Room> rooms = PowerClient.rooms(current.session());
                 show(() -> {
                     if (rooms.isEmpty()) {
-                        status.setText("易校园里没有可用的寝室，请先在易校园中绑定房间");
+                        new AlertDialog.Builder(this)
+                                .setTitle("没有读到已绑定的寝室")
+                                .setMessage("可以手动选择校区、楼栋、楼层和房间，选好后会记住这个房间。")
+                                .setNegativeButton("取消", null)
+                                .setPositiveButton("手动选择", (dialog, which) -> chooseArea())
+                                .show();
                         return;
                     }
                     if (rooms.size() == 1) {
@@ -264,6 +273,79 @@ public final class PowerActivity extends Activity {
                 show(() -> fail(error));
             }
         });
+    }
+
+    private void chooseArea() {
+        PowerAccountStore.Account current = account;
+        if (current == null) return;
+        status.setText("正在读取校区…");
+        worker.execute(() -> {
+            try {
+                List<PowerClient.Choice> list = PowerClient.areas(current.session());
+                show(() -> pick("选择校区", list, area -> chooseBuilding(area)));
+            } catch (IOException | JSONException error) {
+                show(() -> fail(error));
+            }
+        });
+    }
+
+    private void chooseBuilding(PowerClient.Choice area) {
+        PowerAccountStore.Account current = account;
+        if (current == null) return;
+        status.setText("正在读取宿舍楼…");
+        worker.execute(() -> {
+            try {
+                List<PowerClient.Choice> list = PowerClient.buildings(current.session(), area.code());
+                show(() -> pick("选择宿舍楼", list, building -> chooseFloor(area, building)));
+            } catch (IOException | JSONException error) {
+                show(() -> fail(error));
+            }
+        });
+    }
+
+    private void chooseFloor(PowerClient.Choice area, PowerClient.Choice building) {
+        PowerAccountStore.Account current = account;
+        if (current == null) return;
+        status.setText("正在读取楼层…");
+        worker.execute(() -> {
+            try {
+                List<PowerClient.Choice> list = PowerClient.floors(current.session(), area.code(), building.code());
+                show(() -> pick("选择楼层", list, floor -> chooseManualRoom(area, building, floor)));
+            } catch (IOException | JSONException error) {
+                show(() -> fail(error));
+            }
+        });
+    }
+
+    private void chooseManualRoom(PowerClient.Choice area, PowerClient.Choice building, PowerClient.Choice floor) {
+        PowerAccountStore.Account current = account;
+        if (current == null) return;
+        status.setText("正在读取房间…");
+        worker.execute(() -> {
+            try {
+                List<PowerClient.Choice> list = PowerClient.roomChoices(current.session(), area.code(),
+                        building.code(), floor.code());
+                show(() -> pick("选择房间", list, room -> bind(new PowerClient.Room(area.code(), building.code(),
+                        floor.code(), room.code(),
+                        PowerClient.joinLabel(area.name(), building.name(), floor.name(), room.name())))));
+            } catch (IOException | JSONException error) {
+                show(() -> fail(error));
+            }
+        });
+    }
+
+    private void pick(String title, List<PowerClient.Choice> choices, Consumer<PowerClient.Choice> chosen) {
+        if (isFinishing() || isDestroyed()) return;
+        if (choices.isEmpty()) {
+            status.setText("易校园没有返回「" + title.replace("选择", "") + "」列表，可能接口已调整");
+            return;
+        }
+        String[] names = new String[choices.size()];
+        for (int index = 0; index < choices.size(); index++) names[index] = choices.get(index).caption();
+        new AlertDialog.Builder(this).setTitle(title)
+                .setItems(names, (dialog, which) -> chosen.accept(choices.get(which)))
+                .setNegativeButton("取消", null)
+                .show();
     }
 
     private void bind(PowerClient.Room room) {

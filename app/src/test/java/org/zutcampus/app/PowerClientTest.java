@@ -99,6 +99,13 @@ public class PowerClientTest {
         assertEquals("1号楼 302", new PowerClient.Room("1", "2", "3", "4", "1号楼 302").caption());
     }
 
+    @Test
+    public void joinsTheManuallyChosenRoomPathIntoALabel() {
+        assertEquals("龙湖校区 1号楼 302", PowerClient.joinLabel("龙湖校区", "1号楼", "302"));
+        assertEquals("1号楼 302", PowerClient.joinLabel("", "1号楼", null, "302"));
+        assertEquals("", PowerClient.joinLabel("", null));
+    }
+
     private static byte[] aes(int mode, byte[] key, byte[] input) throws Exception {
         Cipher cipher = Cipher.getInstance("AES/ECB/PKCS5Padding");
         cipher.init(mode, new SecretKeySpec(key, "AES"));

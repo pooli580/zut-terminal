@@ -64,6 +64,12 @@ final class PowerClient {
 
     record Balance(String amount, String unit, String roomLabel) {}
 
+    record Choice(String code, String name) {
+        String caption() {
+            return name.isEmpty() ? code : name;
+        }
+    }
+
     static final class ServiceError extends IOException {
         final String kind;
 
@@ -152,6 +158,71 @@ final class PowerClient {
         if (!energy.isEmpty()) return new Balance(energy, "度", name);
         if (amount.isEmpty()) throw new ServiceError("易校园没有返回可用的余额", "upstream");
         return new Balance(amount, "¥", name);
+    }
+
+    static List<Choice> areas(Session session) throws IOException, JSONException {
+        return choices(application("/app/electric/queryArea",
+                fields("type", "1", "platform", PLATFORM), session.shiroJid()),
+                new String[] {"id", "areaId"}, new String[] {"name", "areaName"});
+    }
+
+    static List<Choice> buildings(Session session, String areaId) throws IOException, JSONException {
+        return choices(application("/app/electric/queryBuilding",
+                fields("areaId", areaId, "platform", PLATFORM), session.shiroJid()),
+                new String[] {"buildingCode", "buildNo"}, new String[] {"buildingName", "name"});
+    }
+
+    static List<Choice> floors(Session session, String areaId, String buildingCode)
+            throws IOException, JSONException {
+        return choices(application("/app/electric/queryFloor",
+                fields("areaId", areaId, "buildingCode", buildingCode, "platform", PLATFORM),
+                session.shiroJid()),
+                new String[] {"floorCode", "floorNo"}, new String[] {"floorName", "name"});
+    }
+
+    static List<Choice> roomChoices(Session session, String areaId, String buildingCode, String floorCode)
+            throws IOException, JSONException {
+        return choices(application("/app/electric/queryRoom",
+                fields("areaId", areaId, "buildingCode", buildingCode, "floorCode", floorCode,
+                        "platform", PLATFORM), session.shiroJid()),
+                new String[] {"roomCode", "roomNo"}, new String[] {"roomName", "displayRoomName", "name"});
+    }
+
+    static String joinLabel(String... parts) {
+        StringBuilder text = new StringBuilder();
+        for (String part : parts) {
+            if (part == null || part.isEmpty()) continue;
+            if (text.length() > 0) text.append(' ');
+            text.append(part);
+        }
+        return text.toString();
+    }
+
+    private static List<Choice> choices(JSONObject body, String[] codes, String[] names) {
+        JSONArray rows = body.optJSONArray("rows");
+        if (rows == null) {
+            JSONObject data = body.optJSONObject("data");
+            rows = data == null ? null : data.optJSONArray("rows");
+        }
+        List<Choice> list = new ArrayList<>();
+        if (rows == null) return list;
+        for (int index = 0; index < rows.length() && index < 500; index++) {
+            JSONObject row = rows.optJSONObject(index);
+            if (row == null) continue;
+            String code = "";
+            for (String key : codes) {
+                code = row.optString(key, "").trim();
+                if (!code.isEmpty()) break;
+            }
+            if (code.isEmpty() || code.length() > 64) continue;
+            String name = "";
+            for (String key : names) {
+                name = row.optString(key, "").trim();
+                if (!name.isEmpty()) break;
+            }
+            list.add(new Choice(code, name));
+        }
+        return list;
     }
 
     static String ymCode(String location) {
