@@ -1,0 +1,52 @@
+package org.zutcampus.app;
+
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+import org.junit.Test;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertThrows;
+import static org.junit.Assert.assertTrue;
+
+public class UpdateFeedTest {
+    @Test
+    public void comparesVersionPartsNumerically() {
+        assertTrue(VersionTag.parse("v0.2.10").compareTo(VersionTag.parse("0.2.9")) > 0);
+        assertTrue(VersionTag.parse("v1.0.0").compareTo(VersionTag.parse("0.99.99")) > 0);
+        assertEquals(0, VersionTag.parse("v0.2.1").compareTo(VersionTag.parse("0.2.1")));
+    }
+
+    @Test
+    public void monitorUsesTheExpectedRepositoryReleasePage() throws Exception {
+        UpdateFeed.Release release = UpdateFeed.parse(new JSONObject(
+                "{\"tag_name\":\"v0.2.1\",\"html_url\":\"https://example.test/ignored\"}"));
+        assertEquals("https://github.com/pooli580/zut-terminal/releases/tag/v0.2.1", release.page());
+    }
+
+    @Test
+    public void previewAndUnexpectedTagsAreNotTreatedAsUpdates() {
+        assertThrows(JSONException.class, () -> UpdateFeed.parse(new JSONObject(
+                "{\"tag_name\":\"v0.3.0\",\"prerelease\":true}")));
+        assertThrows(IllegalArgumentException.class, () -> UpdateFeed.parse(new JSONObject(
+                "{\"tag_name\":\"v0.3.0-dev\"}")));
+    }
+
+    @Test
+    public void acceptsOnlyTheUploadedApkForThatRelease() throws Exception {
+        String url = "https://github.com/pooli580/zut-terminal/releases/download/v0.2.3/ZutTerminal-v0.2.3.apk";
+        JSONObject apk = new JSONObject().put("name", "ZutTerminal-v0.2.3.apk")
+                .put("size", 123).put("state", "uploaded").put("browser_download_url", url);
+        JSONObject release = new JSONObject().put("tag_name", "v0.2.3")
+                .put("assets", new JSONArray().put(new JSONObject().put("name", "SHA256SUMS")).put(apk));
+        assertEquals(url, UpdateFeed.parse(release).apkUrl());
+
+        apk.put("browser_download_url", url.replace("pooli580", "another-owner"));
+        assertNull(UpdateFeed.parse(release).apkUrl());
+        apk.put("browser_download_url", url).put("size", 0);
+        assertNull(UpdateFeed.parse(release).apkUrl());
+        apk.put("size", 123).put("state", "new");
+        assertNull(UpdateFeed.parse(release).apkUrl());
+    }
+}
