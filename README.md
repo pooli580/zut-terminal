@@ -17,7 +17,7 @@
 
 ## 软件更新
 
-首页右上角点「更新」，即可查看当前版本并检查 GitHub 的最新正式版本。App 启动时最多每六小时检查一次。检测到新版和对应 APK 后，点「下载新版 APK」即可打开安装包直链，由浏览器下载。联网检查使用公开的 Release 版本信息。
+首页右上角点「更新」，即可查看当前版本并检查 GitHub 的最新正式版本。App 启动时最多每六小时检查一次。检测到新版后点「下载并安装」，App 会在后台下载安装包、核对 GitHub 给出的 SHA-256，校验通过后直接调起系统安装器，不再跳浏览器。首次需要在系统弹窗里允许「安装未知应用」一次。联网检查使用公开的 Release 版本信息。
 
 发布时递增 `versionCode`，令 `versionName` 与 GitHub Release 标签的版本一致，例如 `0.2.3` 对应 `v0.2.3`，上传文件名为 `ZutTerminal-v0.2.3.apk` 的 APK，并使用与已安装版本相同的密钥签名。 [GitHub Releases](https://github.com/pooli580/zut-terminal/releases/latest)
 

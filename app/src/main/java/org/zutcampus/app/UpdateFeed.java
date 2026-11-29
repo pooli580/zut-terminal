@@ -9,6 +9,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.util.Locale;
 
 import javax.net.ssl.HttpsURLConnection;
 
@@ -17,7 +18,7 @@ final class UpdateFeed {
     private static final String RELEASES = "https://github.com/" + REPOSITORY + "/releases/";
     private static final int MAX_RESPONSE_BYTES = 256 * 1024;
 
-    record Release(String tag, VersionTag version, String apkUrl) {
+    record Release(String tag, VersionTag version, String apkUrl, String sha256) {
         String page() {
             return RELEASES + "tag/" + tag;
         }
@@ -64,11 +65,18 @@ final class UpdateFeed {
                         && "uploaded".equals(asset.optString("state"))
                         && asset.optLong("size") > 0
                         && expectedUrl.equals(asset.optString("browser_download_url"))) {
-                    return new Release(tag, version, expectedUrl);
+                    return new Release(tag, version, expectedUrl, digest(asset));
                 }
             }
         }
-        return new Release(tag, version, null);
+        return new Release(tag, version, null, "");
+    }
+
+    static String digest(JSONObject asset) {
+        String value = asset.optString("digest", "").trim().toLowerCase(Locale.ROOT);
+        if (!value.startsWith("sha256:")) return "";
+        String checksum = value.substring(7);
+        return checksum.matches("[0-9a-f]{64}") ? checksum : "";
     }
 
     static String releasesPage() {

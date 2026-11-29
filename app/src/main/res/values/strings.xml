@@ -12,5 +12,13 @@
     <string name="update_current">当前已是最新版本（%1$s）</string>
     <string name="update_unavailable">暂时无法获取 GitHub 版本信息，请稍后再试。</string>
     <string name="update_download_apk">下载新版 APK</string>
+    <string name="update_install_apk">下载并安装 %1$s</string>
+    <string name="update_permission_title">需要允许安装应用</string>
+    <string name="update_permission_body">请在本页打开「允许安装未知应用」，返回后会自动开始下载。</string>
+    <string name="update_permission_action">去设置</string>
+    <string name="update_downloading">正在下载 %1$d%%</string>
+    <string name="update_installing">正在打开安装程序…</string>
+    <string name="update_download_failed">下载失败：%1$s</string>
+    <string name="update_install_open_failed">无法打开安装程序，请手动安装</string>
     <string name="update_open_release">打开 GitHub 发布页</string>
 </resources>

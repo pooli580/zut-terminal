@@ -49,4 +49,21 @@ public class UpdateFeedTest {
         apk.put("size", 123).put("state", "new");
         assertNull(UpdateFeed.parse(release).apkUrl());
     }
+
+    @Test
+    public void carriesThePublishedChecksumOnlyWhenItIsASha256Digest() throws Exception {
+        String url = "https://github.com/pooli580/zut-terminal/releases/download/v0.2.3/ZutTerminal-v0.2.3.apk";
+        String checksum = "a".repeat(64);
+        JSONObject apk = new JSONObject().put("name", "ZutTerminal-v0.2.3.apk")
+                .put("size", 123).put("state", "uploaded").put("browser_download_url", url)
+                .put("digest", "sha256:" + checksum);
+        JSONObject release = new JSONObject().put("tag_name", "v0.2.3")
+                .put("assets", new JSONArray().put(apk));
+        assertEquals(checksum, UpdateFeed.parse(release).sha256());
+
+        apk.put("digest", "md5:" + checksum);
+        assertEquals("", UpdateFeed.parse(release).sha256());
+        apk.put("digest", "sha256:not-a-checksum");
+        assertEquals("", UpdateFeed.parse(release).sha256());
+    }
 }

@@ -18,11 +18,13 @@ import android.widget.Toast;
 
 import org.json.JSONException;
 
+import java.io.File;
 import java.io.IOException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 public final class UpdateActivity extends Activity {
+    static final String EXTRA_INSTALL = "install";
     private static final String LAST_CHECK = "last_github_check";
     private static final long CHECK_INTERVAL = 6L * 60 * 60 * 1000;
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
@@ -30,6 +32,10 @@ public final class UpdateActivity extends Activity {
     private Button check;
     private Button releases;
     private VersionTag installed;
+    private UpdateFeed.Release pending;
+    private boolean downloading;
+    private boolean installable;
+    private boolean autoInstall;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -42,6 +48,7 @@ public final class UpdateActivity extends Activity {
             finish();
             return;
         }
+        autoInstall = state == null ? getIntent().getBooleanExtra(EXTRA_INSTALL, false) : false;
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
         AuxUi.systemBars(scroll);
@@ -66,6 +73,20 @@ public final class UpdateActivity extends Activity {
         checkNow();
     }
 
+    @Override
+    protected void onResume() {
+        super.onResume();
+        boolean granted = UpdateInstaller.allowed(this);
+        if (granted && !installable) {
+            installable = true;
+            if (autoInstall && pending != null) startInstall(pending);
+        }
+        if (downloading) return;
+        if (pending != null && pending.apkUrl() != null) {
+            showReleaseLink(pending, true);
+        }
+    }
+
     private void checkNow() {
         check.setEnabled(false);
         releases.setEnabled(false);
@@ -76,7 +97,8 @@ public final class UpdateActivity extends Activity {
                 UpdateFeed.Release release = UpdateFeed.latest();
                 boolean update = release.version().compareTo(installed) > 0;
                 show(() -> {
-                    status.setText(getString(update ? R.string.update_available : R.string.update_current, release.tag()));
+                    status.setText(getString(update ? R.string.update_available : R.string.update_current,
+                            release.tag()));
                     showReleaseLink(release, update);
                 });
             } catch (IOException | JSONException | IllegalArgumentException unavailable) {
@@ -90,12 +112,72 @@ public final class UpdateActivity extends Activity {
 
     private void showReleaseLink(UpdateFeed.Release release, boolean update) {
         boolean hasDownload = update && release != null && release.apkUrl() != null;
-        releases.setText(hasDownload ? R.string.update_download_apk : R.string.update_open_release);
+        if (hasDownload) pending = release;
+        releases.setText(hasDownload
+                ? getString(R.string.update_install_apk, release.tag())
+                : getString(R.string.update_open_release));
         releases.setTextColor(hasDownload ? Color.WHITE : AuxUi.INK);
         releases.setBackground(AuxUi.action(hasDownload ? AuxUi.GREEN : AuxUi.BACKGROUND));
-        releases.setEnabled(true);
-        String url = hasDownload ? release.apkUrl() : release == null ? UpdateFeed.releasesPage() : release.page();
-        releases.setOnClickListener(view -> openLink(this, url));
+        releases.setEnabled(!downloading);
+        if (hasDownload) {
+            releases.setOnClickListener(view -> startInstall(release));
+        } else {
+            String url = release == null ? UpdateFeed.releasesPage() : release.page();
+            releases.setOnClickListener(view -> openLink(this, url));
+        }
+    }
+
+    private void startInstall(UpdateFeed.Release release) {
+        if (downloading) return;
+        if (!UpdateInstaller.allowed(this)) {
+            pending = release;
+            new AlertDialog.Builder(this)
+                    .setTitle(R.string.update_permission_title)
+                    .setMessage(R.string.update_permission_body)
+                    .setNegativeButton("稍后", null)
+                    .setPositiveButton(R.string.update_permission_action,
+                            (dialog, which) -> UpdateInstaller.askForPermission(this))
+                    .show();
+            return;
+        }
+        downloading = true;
+        autoInstall = false;
+        check.setEnabled(false);
+        releases.setEnabled(false);
+        status.setText(getString(R.string.update_downloading, 0));
+        File cache = getCacheDir();
+        worker.execute(() -> {
+            try {
+                File apk = UpdateInstaller.download(release.apkUrl(), release.sha256(), cache, percent ->
+                        runOnUiThread(() -> {
+                            if (!isFinishing() && !isDestroyed() && downloading) {
+                                status.setText(getString(R.string.update_downloading, percent));
+                            }
+                        }));
+                show(() -> {
+                    downloading = false;
+                    status.setText(R.string.update_installing);
+                    check.setEnabled(true);
+                    openInstaller(apk);
+                });
+            } catch (IOException failed) {
+                show(() -> {
+                    downloading = false;
+                    status.setText(getString(R.string.update_download_failed, failed.getMessage()));
+                    check.setEnabled(true);
+                    showReleaseLink(release, true);
+                });
+            }
+        });
+    }
+
+    private void openInstaller(File apk) {
+        try {
+            UpdateInstaller.install(this, apk);
+        } catch (ActivityNotFoundException | SecurityException unavailable) {
+            status.setText(R.string.update_install_open_failed);
+            releases.setEnabled(true);
+        }
     }
 
     static void checkOnLaunch(Activity activity) {
@@ -112,12 +194,23 @@ public final class UpdateActivity extends Activity {
                 activity.runOnUiThread(() -> {
                     if (activity.isFinishing() || activity.isDestroyed() || !activity.hasWindowFocus()) return;
                     boolean hasDownload = release.apkUrl() != null;
-                    new AlertDialog.Builder(activity).setTitle(activity.getString(R.string.update_available, release.tag()))
+                    new AlertDialog.Builder(activity)
+                            .setTitle(activity.getString(R.string.update_available, release.tag()))
                             .setNegativeButton("稍后", null)
-                            .setPositiveButton(hasDownload ? R.string.update_download_apk : R.string.update_open_release,
-                                    (dialog, which) -> openLink(activity, hasDownload ? release.apkUrl() : release.page())).show();
+                            .setPositiveButton(hasDownload
+                                            ? activity.getString(R.string.update_install_apk, release.tag())
+                                            : activity.getString(R.string.update_open_release),
+                                    (dialog, which) -> {
+                                        if (hasDownload) {
+                                            activity.startActivity(new Intent(activity, UpdateActivity.class)
+                                                    .putExtra(EXTRA_INSTALL, true));
+                                        } else {
+                                            openLink(activity, release.page());
+                                        }
+                                    }).show();
                 });
-            } catch (IOException | JSONException | PackageManager.NameNotFoundException | IllegalArgumentException ignored) {
+            } catch (IOException | JSONException | PackageManager.NameNotFoundException
+                     | IllegalArgumentException ignored) {
                 // The update screen shows connection and version errors.
             }
         }, "github-release-check").start();
@@ -139,7 +232,7 @@ public final class UpdateActivity extends Activity {
         runOnUiThread(() -> {
             if (isFinishing() || isDestroyed()) return;
             change.run();
-            check.setEnabled(true);
+            if (!downloading) check.setEnabled(true);
         });
     }
 
